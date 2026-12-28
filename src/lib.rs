@@ -1043,6 +1043,7 @@ impl State {
 
             // winit doesn't tell us what is driving the scroll, and collapses the macOS
             // momentum phase into the regular `TouchPhase`, so we detect that ourselves.
+            // Elsewhere the unit tells a trackpad from a wheel, see `source_from_unit`.
             // TODO(emilk): use `WindowEvent::MouseWheel::source` once we are on a winit
             // with https://github.com/rust-windowing/winit/pull/4732
             let source = cfg_select! {
@@ -1063,7 +1064,7 @@ impl State {
                         }
                     }
                 }
-                _ => egui::MouseWheelSource::Unknown,
+                _ => source_from_unit(unit),
             };
 
             self.egui_input.events.push(egui::Event::MouseWheel {
@@ -2674,5 +2675,31 @@ pub fn short_window_event_description(event: &winit::event::WindowEvent) -> &'st
         WindowEvent::ThemeChanged { .. } => "WindowEvent::ThemeChanged",
         WindowEvent::Occluded { .. } => "WindowEvent::Occluded",
         WindowEvent::PanGesture { .. } => "WindowEvent::PanGesture",
+    }
+}
+
+/// What drives a scroll in `unit`, where the winit fork gives lines for a mouse wheel and points
+/// for fingers on a trackpad: on Wayland and on Windows. On X11 every scroll is in lines, and in a
+/// browser a wheel may be in points, so there it stays unknown.
+#[cfg(not(target_os = "macos"))]
+fn source_from_unit(unit: egui::MouseWheelUnit) -> egui::MouseWheelSource {
+    let points_are_fingers = cfg!(any(target_os = "linux", target_os = "windows"));
+    match unit {
+        egui::MouseWheelUnit::Point if points_are_fingers => egui::MouseWheelSource::Trackpad,
+        _ => egui::MouseWheelSource::Unknown,
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+mod scroll_source_tests {
+    use super::source_from_unit;
+    use egui::{MouseWheelSource, MouseWheelUnit};
+
+    #[test]
+    fn points_come_from_a_trackpad_and_lines_may_not() {
+        let source = source_from_unit;
+        assert_eq!(source(MouseWheelUnit::Point), MouseWheelSource::Trackpad);
+        assert_eq!(source(MouseWheelUnit::Line), MouseWheelSource::Unknown);
+        assert_eq!(source(MouseWheelUnit::Page), MouseWheelSource::Unknown);
     }
 }
